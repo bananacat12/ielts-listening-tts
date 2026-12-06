@@ -1,0 +1,4 @@
+streamlit==1.44.1
+edge-tts==7.4.2
+piper-tts==1.9.0
+python-docx==1.2.0
