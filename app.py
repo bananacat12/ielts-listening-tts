@@ -3,7 +3,7 @@ import logging
 
 import streamlit as st
 
-from listening_tts import MAX_SCRIPT_LENGTH, AudioSettings, create_audio, read_script
+from listening_tts import AudioSettings, available_parts, create_audio, read_script
 
 LOGGER = logging.getLogger(__name__)
 st.set_page_config(page_title="IELTS Listening TTS", page_icon="🎧")
@@ -11,17 +11,26 @@ st.title("IELTS Listening TTS")
 st.caption("Chuyển lời thoại thành bản nghe MP3.")
 
 source = st.radio("Nguồn lời thoại", ["Tải file", "Dán văn bản"], horizontal=True)
+script = ""
+if source == "Tải file":
+    upload = st.file_uploader("File Word hoặc TXT", type=["docx", "txt"])
+    if upload is not None:
+        try:
+            script = read_script(upload.name, upload.getvalue())
+        except Exception:
+            st.error("Không đọc được file. Hãy dùng file .docx hợp lệ hoặc .txt mã hóa UTF-8.")
+else:
+    script = st.text_area(
+        "Lời thoại", placeholder="Part 6:\nBoy: Hello!\nGirl: Hi!", height=230,
+        help="Sau khi dán, nhấp ra ngoài ô để cập nhật danh sách Phần.",
+    )
+
+parts = available_parts(script)
 with st.form("listening"):
-    if source == "Tải file":
-        upload = st.file_uploader("File Word hoặc TXT", type=["docx", "txt"])
-    else:
-        pasted = st.text_area(
-            "Lời thoại", placeholder="Boy: Hello!\nGirl: Hi!", height=230, max_chars=MAX_SCRIPT_LENGTH,
-        )
 
     first, second = st.columns(2)
     part = first.selectbox(
-        "Phần", [None, 1, 2, 3, 4], index=1,
+        "Phần", [None, *parts], index=1 if parts else 0,
         format_func=lambda value: "Toàn bộ" if value is None else f"Part {value}",
     )
     engine = second.selectbox(
@@ -37,24 +46,12 @@ with st.form("listening"):
         reading_time = col2.number_input("Đọc đề (giây)", 0, 120, 25)
         listen_count = col3.selectbox("Lượt nghe", [1, 2])
 
-    submitted = st.form_submit_button("Tạo audio", type="primary")
+    submitted = st.form_submit_button("Tạo audio", type="primary", disabled=not script.strip())
 
 if submitted:
     st.session_state.pop("audio_result", None)
     status = st.empty()
     try:
-        if source == "Tải file":
-            if upload is None:
-                raise ValueError("Hãy chọn một file Word hoặc TXT.")
-            if upload.size > 2 * 1024 * 1024:
-                raise ValueError("File tải lên tối đa 2 MB.")
-            try:
-                script = read_script(upload.name, upload.getvalue())
-            except Exception as error:
-                raise ValueError("Không đọc được file. Hãy dùng file .docx hợp lệ hoặc .txt mã hóa UTF-8.") from error
-        else:
-            script = pasted
-
         settings = AudioSettings(
             part=part, speed=speed, turn_pause=turn_pause, reading_time=reading_time,
             listen_count=listen_count, engine=engine,

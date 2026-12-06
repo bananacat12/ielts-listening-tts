@@ -71,8 +71,15 @@ def read_script(name, data):
     raise ValueError("Chỉ hỗ trợ file .docx hoặc .txt.")
 
 
+PART_HEADING = re.compile(r"^[ \t]*part[ \t]+([0-9]{1,9})[ \t]*(?:[:.]|(?=\r?$))", re.I | re.M)
+
+
+def available_parts(script):
+    return list(dict.fromkeys(int(heading[1]) for heading in PART_HEADING.finditer(script)))
+
+
 def select_part(script, part):
-    headings = list(re.finditer(r"(?im)^\s*part[ \t]+(\d+)\s*[:.]", script))
+    headings = list(PART_HEADING.finditer(script))
     if part is None or not headings:
         return script
     matches = [i for i, match in enumerate(headings) if int(match[1]) == part]
@@ -118,7 +125,7 @@ def speaking_plan(script, settings):
                 raise ValueError(f"Mỗi chỉ dẫn [Pause] được tối đa {MAX_PAUSE} giây.")
             plan[-1] = (role, speech, duration)
             continue
-        title = re.match(r"^part\s+(\d+)\s*[:.]", line, re.I)
+        title = PART_HEADING.match(line)
         if title:
             if title[1] in used_part_headings:
                 continue
@@ -225,9 +232,10 @@ async def render(engine, plan, folder, settings, ffmpeg):
 async def create_audio(script, settings, on_fallback=None):
     if not script.strip():
         raise ValueError("Hãy tải file hoặc nhập lời thoại.")
-    if len(script) > MAX_SCRIPT_LENGTH:
-        raise ValueError(f"Script dài tối đa {MAX_SCRIPT_LENGTH:,} ký tự.")
-    plan = speaking_plan(select_part(script, settings.part), settings)
+    selected_script = select_part(script, settings.part)
+    if len(selected_script) > MAX_SCRIPT_LENGTH:
+        raise ValueError(f"Lời thoại mỗi bản thu dài tối đa {MAX_SCRIPT_LENGTH:,} ký tự.")
+    plan = speaking_plan(selected_script, settings)
     if len(plan) > MAX_SPOKEN_SEGMENTS or sum(gap for _, _, gap in plan) > MAX_TOTAL_PAUSE:
         raise ValueError("Bản thu quá dài. Hãy chọn một Part hoặc chia script thành các đoạn ngắn hơn.")
 
