@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 
 import streamlit as st
 
@@ -76,4 +77,9 @@ if result := st.session_state.get("audio_result"):
     audio, used_engine = result
     st.success(f"Đã tạo MP3 bằng {'Edge' if used_engine == 'edge' else 'Piper'}.")
     st.audio(audio, format="audio/mp3")
-    st.download_button("Tải MP3", audio, file_name="IELTS_Listening.mp3", mime="audio/mpeg")
+    typed_name = st.text_input("Tên file MP3", value="IELTS_Listening", max_chars=120)
+    file_stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", typed_name).strip(" .")
+    if file_stem.lower().endswith(".mp3"):
+        file_stem = file_stem[:-4].rstrip(" .")
+    file_name = f"{file_stem or 'IELTS_Listening'}.mp3"
+    st.download_button("Tải MP3", audio, file_name=file_name, mime="audio/mpeg")
