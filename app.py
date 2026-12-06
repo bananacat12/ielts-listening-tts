@@ -10,19 +10,21 @@ st.set_page_config(page_title="IELTS Listening TTS", page_icon="🎧")
 st.title("IELTS Listening TTS")
 st.caption("Chuyển lời thoại thành bản nghe MP3.")
 
-source = st.radio("Nguồn lời thoại", ["Tải file", "Dán văn bản"], horizontal=True)
-script = ""
-if source == "Tải file":
+script = st.text_area(
+    "Lời thoại", placeholder="Phần 6:\nBoy: Hello!\nGirl: Hi!", height=230,
+)
+with st.expander("Hoặc tải file Word/TXT"):
     upload = st.file_uploader("File Word hoặc TXT", type=["docx", "txt"])
     if upload is not None:
         try:
-            script = read_script(upload.name, upload.getvalue())
+            uploaded_script = read_script(upload.name, upload.getvalue())
         except Exception:
             st.error("Không đọc được file. Hãy dùng file .docx hợp lệ hoặc .txt mã hóa UTF-8.")
-else:
-    script = st.text_area(
-        "Lời thoại", placeholder="Part 6:\nBoy: Hello!\nGirl: Hi!", height=230,
-    )
+        else:
+            if script.strip():
+                st.caption("App dùng lời thoại đã dán. Xóa ô dán để dùng file.")
+            else:
+                script = uploaded_script
 
 with st.form("listening"):
     first, second = st.columns(2)
