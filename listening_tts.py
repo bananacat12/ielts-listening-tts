@@ -49,7 +49,6 @@ PIPER_LOCK = Lock()
 
 @dataclass(frozen=True)
 class AudioSettings:
-    part: int | None = 1
     speed: float = 1.0
     turn_pause: float = 0.42
     reading_time: int = 25
@@ -71,30 +70,56 @@ def read_script(name, data):
     raise ValueError("Chỉ hỗ trợ file .docx hoặc .txt.")
 
 
-PART_HEADING = re.compile(r"^[ \t]*part[ \t]+([0-9]{1,9})[ \t]*(?:[:.]|(?=\r?$))", re.I | re.M)
+NUMBERED_HEADING = re.compile(r"^(part|phần|section)\s+([0-9]+)(?:\s*[:.]|\s+[–—-]\s+|$)", re.I)
+NUMBERED_MARKER = re.compile(r"(?:(part|phần|section)\s+)?([0-9]+)", re.I)
 
 
-def available_parts(script):
-    return list(dict.fromkeys(int(heading[1]) for heading in PART_HEADING.finditer(script)))
+def normalize_marker(text):
+    return " ".join(text.strip().rstrip(":.").rstrip().casefold().split())
 
 
-def select_part(script, part):
-    headings = list(PART_HEADING.finditer(script))
-    if part is None or not headings:
-        return script
-    matches = [i for i, match in enumerate(headings) if int(match[1]) == part]
-    if not matches:
-        raise ValueError(f"Không tìm thấy Part {part} trong script.")
-    i = matches[0]
-    # Một số script có cả tiêu đề và lời đọc mở đầu cùng số phần.
-    end = next((m.start() for m in headings[i+1:] if int(m[1]) != part), len(script))
-    return script[headings[i].start():end]
+def find_marker(lines, marker, offset, field):
+    target = normalize_marker(marker)
+    numbered = NUMBERED_MARKER.fullmatch(target)
+    for index in range(offset, len(lines)):
+        line = normalize_marker(lines[index])
+        if line == target:
+            return index
+        if numbered:
+            heading = NUMBERED_HEADING.match(line)
+            if (
+                heading and heading[2].lstrip("0") == numbered[2].lstrip("0")
+                and (numbered[1] is None or heading[1] == numbered[1])
+            ):
+                return index
+    raise ValueError(f"Không tìm thấy mốc {field} «{marker.strip()}» trong lời thoại.")
+
+
+def select_script(script, start="", stop=""):
+    if not start.strip() and not stop.strip():
+        return script, None
+
+    lines = script.splitlines()
+    first = find_marker(lines, start, 0, "bắt đầu") if start.strip() else 0
+    heading = NUMBERED_HEADING.match(lines[first].strip()) if start.strip() else None
+    last = len(lines)
+    if stop.strip():
+        offset = first + 1 if start.strip() else 0
+        last = find_marker(lines, stop, offset, "dừng")
+    elif heading:
+        for index in range(first + 1, last):
+            next_heading = NUMBERED_HEADING.match(lines[index].strip())
+            if next_heading and next_heading[2].lstrip("0") != heading[2].lstrip("0"):
+                last = index
+                break
+
+    return "\n".join(lines[first:last]), heading[2] if heading and not stop.strip() else None
 
 
 QUESTION = re.compile(r"^(?:number\s+\w+|question\s+\d+|one|two|three|four|five)[.:]", re.I)
 
 
-def speaking_plan(script, settings):
+def speaking_plan(script, settings, part_number=None):
     plan = []
     replay_start = None
     used_part_headings = set()
@@ -125,11 +150,11 @@ def speaking_plan(script, settings):
                 raise ValueError(f"Mỗi chỉ dẫn [Pause] được tối đa {MAX_PAUSE} giây.")
             plan[-1] = (role, speech, duration)
             continue
-        title = PART_HEADING.match(line)
+        title = NUMBERED_HEADING.match(line)
         if title:
-            if title[1] in used_part_headings:
+            if title[2] in used_part_headings:
                 continue
-            used_part_headings.add(title[1])
+            used_part_headings.add(title[2])
             line = re.sub(r"\s*\(\d+ points?\)", "", line, flags=re.I)
         label = re.match(r"^([A-Za-z][A-Za-z .'-]{0,30})\s*:\s*(.*)$", line)
         role, speech = "narrator", line
@@ -163,7 +188,7 @@ def speaking_plan(script, settings):
     if settings.listen_count == 2:
         replay = plan[replay_start:] or plan[:]
         plan += [("narrator", "Now listen again.", REPLAY_PAUSE), *replay]
-    end = f"That's the end of Part {settings.part}." if settings.part else "That's the end of the recording."
+    end = f"That's the end of Part {part_number}." if part_number else "That's the end of the recording."
     return [*plan, ("narrator", "You now have time to check your answers.", CHECK_TIME), ("narrator", end, END_PAUSE)]
 
 
@@ -229,13 +254,13 @@ async def render(engine, plan, folder, settings, ffmpeg):
             wav.writeframes(bytes(2 * round(SAMPLE_RATE * gap)))
 
 
-async def create_audio(script, settings, on_fallback=None):
+async def create_audio(script, settings, on_fallback=None, *, start="", stop=""):
     if not script.strip():
         raise ValueError("Hãy tải file hoặc nhập lời thoại.")
-    selected_script = select_part(script, settings.part)
+    selected_script, part_number = select_script(script, start, stop)
     if len(selected_script) > MAX_SCRIPT_LENGTH:
         raise ValueError(f"Lời thoại mỗi bản thu dài tối đa {MAX_SCRIPT_LENGTH:,} ký tự.")
-    plan = speaking_plan(selected_script, settings)
+    plan = speaking_plan(selected_script, settings, part_number)
     if len(plan) > MAX_SPOKEN_SEGMENTS or sum(gap for _, _, gap in plan) > MAX_TOTAL_PAUSE:
         raise ValueError("Bản thu quá dài. Hãy chọn một Part hoặc chia script thành các đoạn ngắn hơn.")
 

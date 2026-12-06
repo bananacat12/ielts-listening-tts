@@ -3,7 +3,7 @@ import logging
 
 import streamlit as st
 
-from listening_tts import AudioSettings, available_parts, create_audio, read_script
+from listening_tts import AudioSettings, create_audio, read_script
 
 LOGGER = logging.getLogger(__name__)
 st.set_page_config(page_title="IELTS Listening TTS", page_icon="🎧")
@@ -22,18 +22,19 @@ if source == "Tải file":
 else:
     script = st.text_area(
         "Lời thoại", placeholder="Part 6:\nBoy: Hello!\nGirl: Hi!", height=230,
-        help="Sau khi dán, nhấp ra ngoài ô để cập nhật danh sách Phần.",
     )
 
-parts = available_parts(script)
 with st.form("listening"):
-
     first, second = st.columns(2)
-    part = first.selectbox(
-        "Phần", [None, *parts], index=1 if parts else 0,
-        format_func=lambda value: "Toàn bộ" if value is None else f"Part {value}",
+    start = first.text_input(
+        "Bắt đầu từ", placeholder="6, Phần 6 hoặc tên tiêu đề",
+        help="Nhập số phần hoặc nguyên một dòng trong lời thoại. Bỏ trống để đọc từ đầu.",
     )
-    engine = second.selectbox(
+    stop = second.text_input(
+        "Dừng trước (không bắt buộc)", placeholder="Ví dụ: Phần 7",
+        help="Với tiêu đề đánh số, app tự dừng ở phần kế tiếp. Với dòng tùy ý, app đọc đến cuối nếu bạn bỏ trống.",
+    )
+    engine = st.selectbox(
         "Bộ đọc", ["edge", "piper"],
         format_func=lambda value: "Edge (online)" if value == "edge" else "Piper (CPU)",
         help="Edge gửi lời thoại đến dịch vụ TTS trực tuyến. Piper tạo giọng trên máy chủ của app.",
@@ -53,12 +54,13 @@ if submitted:
     status = st.empty()
     try:
         settings = AudioSettings(
-            part=part, speed=speed, turn_pause=turn_pause, reading_time=reading_time,
+            speed=speed, turn_pause=turn_pause, reading_time=reading_time,
             listen_count=listen_count, engine=engine,
         )
         status.info("Đang tạo audio…")
         st.session_state.audio_result = asyncio.run(create_audio(
-            script, settings, on_fallback=lambda: status.info("Edge chưa phản hồi. Đang tạo lại bằng Piper…"),
+            script, settings, start=start, stop=stop,
+            on_fallback=lambda: status.info("Edge chưa phản hồi. Đang tạo lại bằng Piper…"),
         ))
     except ValueError as error:
         st.error(str(error))
