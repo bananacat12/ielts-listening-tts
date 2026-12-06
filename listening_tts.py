@@ -266,7 +266,7 @@ async def create_audio(script, settings, on_fallback=None, *, start="", stop="")
 
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
-        raise RuntimeError("Máy chủ cần cài FFmpeg để xuất MP3.")
+        raise RuntimeError("Máy chủ cần cài FFmpeg để xuất âm thanh.")
     used_engine = settings.engine
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(directory)
@@ -282,10 +282,12 @@ async def create_audio(script, settings, on_fallback=None, *, start="", stop="")
             await render(used_engine, plan, folder, settings, ffmpeg)
 
         mp3_path = folder / "listening.mp3"
+        wav_path = folder / "normalized.wav"
         subprocess.run([
             ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
             "-i", str(folder / "listening.wav"),
-            "-af", "highpass=f=65,loudnorm=I=-18:TP=-2:LRA=7",
-            "-ar", str(SAMPLE_RATE), "-c:a", "libmp3lame", "-b:a", "96k", str(mp3_path),
+            "-filter_complex", "highpass=f=65,loudnorm=I=-18:TP=-2:LRA=7,asplit=2[mp3][wav]",
+            "-map", "[mp3]", "-ar", str(SAMPLE_RATE), "-c:a", "libmp3lame", "-b:a", "96k", str(mp3_path),
+            "-map", "[wav]", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le", str(wav_path),
         ], capture_output=True, check=True, timeout=120)
-        return mp3_path.read_bytes(), used_engine
+        return {"MP3": mp3_path.read_bytes(), "WAV": wav_path.read_bytes()}, used_engine

@@ -9,7 +9,7 @@ from listening_tts import AudioSettings, create_audio, read_script
 LOGGER = logging.getLogger(__name__)
 st.set_page_config(page_title="IELTS Listening TTS", page_icon="🎧")
 st.title("IELTS Listening TTS")
-st.caption("Chuyển lời thoại thành bản nghe MP3.")
+st.caption("Chuyển lời thoại thành bản nghe MP3 hoặc WAV.")
 
 script = st.text_area(
     "Lời thoại", placeholder="Phần 6:\nBoy: Hello!\nGirl: Hi!", height=230,
@@ -69,17 +69,20 @@ if submitted:
         st.error(str(error))
     except Exception:
         LOGGER.exception("Could not create listening audio")
-        st.error("Chưa tạo được MP3. Hãy thử lại hoặc chọn bộ đọc khác.")
+        st.error("Chưa tạo được audio. Hãy thử lại hoặc chọn bộ đọc khác.")
     finally:
         status.empty()
 
 if result := st.session_state.get("audio_result"):
     audio, used_engine = result
-    st.success(f"Đã tạo MP3 bằng {'Edge' if used_engine == 'edge' else 'Piper'}.")
-    st.audio(audio, format="audio/mp3")
-    typed_name = st.text_input("Tên file MP3", value="IELTS_Listening", max_chars=120)
+    st.success(f"Đã tạo audio bằng {'Edge' if used_engine == 'edge' else 'Piper'}.")
+    st.audio(audio["MP3"], format="audio/mpeg")
+    format_col, name_col = st.columns([1, 2])
+    export_format = format_col.selectbox("Định dạng tải về", ["MP3", "WAV"])
+    typed_name = name_col.text_input("Tên file", value="IELTS_Listening", max_chars=120)
     file_stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", typed_name).strip(" .")
-    if file_stem.lower().endswith(".mp3"):
+    if file_stem.lower().endswith((".mp3", ".wav")):
         file_stem = file_stem[:-4].rstrip(" .")
-    file_name = f"{file_stem or 'IELTS_Listening'}.mp3"
-    st.download_button("Tải MP3", audio, file_name=file_name, mime="audio/mpeg")
+    file_name = f"{file_stem or 'IELTS_Listening'}.{export_format.lower()}"
+    mime = "audio/mpeg" if export_format == "MP3" else "audio/wav"
+    st.download_button(f"Tải {export_format}", audio[export_format], file_name=file_name, mime=mime)
