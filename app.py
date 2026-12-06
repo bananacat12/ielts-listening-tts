@@ -4,7 +4,7 @@ import re
 
 import streamlit as st
 
-from listening_tts import AudioSettings, create_audio, read_script
+from listening_tts import AudioSettings, create_audio, prepare_audio, read_script
 
 LOGGER = logging.getLogger(__name__)
 st.set_page_config(page_title="IELTS Listening TTS", page_icon="🎧")
@@ -27,6 +27,17 @@ with st.expander("Hoặc tải file Word/TXT"):
             else:
                 script = uploaded_script
 
+engine = st.selectbox(
+    "Bộ đọc", ["edge", "piper"],
+    format_func=lambda value: "Edge (online)" if value == "edge" else "Piper (CPU)",
+    help="Edge gửi lời thoại đến dịch vụ TTS trực tuyến. Piper tạo giọng trên máy chủ của app.",
+)
+role_names = {"narrator": "Người dẫn", "male": "Vai nam", "female": "Vai nữ"}
+voice_names = {
+    "edge": {"narrator": "Ryan · Anh–Anh", "male": "Guy · Anh–Mỹ", "female": "Natasha · Anh–Úc"},
+    "piper": {"narrator": "Alba · Anh–Anh", "male": "Northern English Male · Anh–Anh", "female": "Jenny · Anh–Anh"},
+}[engine]
+
 with st.form("listening"):
     first, second = st.columns(2)
     start = first.text_input(
@@ -37,11 +48,14 @@ with st.form("listening"):
         "Dừng trước (không bắt buộc)", placeholder="Ví dụ: Phần 7",
         help="Với tiêu đề đánh số, app tự dừng ở phần kế tiếp. Với dòng tùy ý, app đọc đến cuối nếu bạn bỏ trống.",
     )
-    engine = st.selectbox(
-        "Bộ đọc", ["edge", "piper"],
-        format_func=lambda value: "Edge (online)" if value == "edge" else "Piper (CPU)",
-        help="Edge gửi lời thoại đến dịch vụ TTS trực tuyến. Piper tạo giọng trên máy chủ của app.",
-    )
+    with st.expander("Chọn giọng theo vai"):
+        voices = {
+            role: st.selectbox(
+                label, list(voice_names), index=index, key=f"voice_{engine}_{role}",
+                format_func=voice_names.__getitem__,
+            )
+            for index, (role, label) in enumerate(role_names.items())
+        }
 
     with st.expander("Tùy chỉnh bản nghe"):
         speed = st.slider("Tốc độ hội thoại", 0.5, 1.5, 1.0, 0.05, format="%.2fx")
@@ -51,20 +65,26 @@ with st.form("listening"):
         listen_count = col3.selectbox("Lượt nghe", [1, 2])
 
     submitted = st.form_submit_button("Tạo audio", type="primary", disabled=not script.strip())
+    preview = st.form_submit_button("Xem trước lời thoại", disabled=not script.strip())
 
-if submitted:
-    st.session_state.pop("audio_result", None)
+if submitted or preview:
     status = st.empty()
     try:
         settings = AudioSettings(
             speed=speed, turn_pause=turn_pause, reading_time=reading_time,
-            listen_count=listen_count, engine=engine,
+            listen_count=listen_count, engine=engine, voices=voices,
         )
-        status.info("Đang tạo audio…")
-        st.session_state.audio_result = asyncio.run(create_audio(
-            script, settings, start=start, stop=stop,
-            on_fallback=lambda: status.info("Edge chưa phản hồi. Đang tạo lại bằng Piper…"),
-        ))
+        if preview:
+            plan = prepare_audio(script, settings, start=start, stop=stop)
+            with st.expander("Lời thoại sẽ được đọc", expanded=True):
+                st.text("\n".join(f"{role_names[role]}: {speech}" for role, speech, _ in plan))
+        else:
+            st.session_state.pop("audio_result", None)
+            status.info("Đang tạo audio…")
+            st.session_state.audio_result = asyncio.run(create_audio(
+                script, settings, start=start, stop=stop,
+                on_fallback=lambda: status.info("Edge chưa phản hồi. Đang dùng giọng mặc định của Piper…"),
+            ))
     except ValueError as error:
         st.error(str(error))
     except Exception:

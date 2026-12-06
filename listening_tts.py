@@ -54,6 +54,7 @@ class AudioSettings:
     reading_time: int = 25
     listen_count: int = 1
     engine: str = "edge"
+    voices: dict[str, str] | None = None
 
 
 def read_script(name, data):
@@ -222,11 +223,12 @@ def decode_pcm(ffmpeg, source, audio_format):
 
 async def synthesize_line(engine, role, speech, folder, settings, ffmpeg):
     speed = NARRATOR_SPEED if role == "narrator" else settings.speed
+    voice_role = (settings.voices or {}).get(role, role) if engine == settings.engine else role
     if engine == "edge":
         source = folder / "line.mp3"
         rate = f"{round((speed - 1) * 100):+d}%"
         speaker = edge_tts.Communicate(
-            speech, EDGE_VOICES[role], rate=rate, connect_timeout=10, receive_timeout=20,
+            speech, EDGE_VOICES[voice_role], rate=rate, connect_timeout=10, receive_timeout=20,
         )
         await speaker.save(str(source))
         return decode_pcm(ffmpeg, source, "mp3")
@@ -235,7 +237,7 @@ async def synthesize_line(engine, role, speech, folder, settings, ffmpeg):
 
     source = folder / "line.wav"
     with PIPER_LOCK, wave.open(str(source), "wb") as wav:
-        load_voice(role).synthesize_wav(speech, wav, SynthesisConfig(length_scale=1 / speed))
+        load_voice(voice_role).synthesize_wav(speech, wav, SynthesisConfig(length_scale=1 / speed))
     return decode_pcm(ffmpeg, source, "wav")
 
 
@@ -254,7 +256,7 @@ async def render(engine, plan, folder, settings, ffmpeg):
             wav.writeframes(bytes(2 * round(SAMPLE_RATE * gap)))
 
 
-async def create_audio(script, settings, on_fallback=None, *, start="", stop=""):
+def prepare_audio(script, settings, *, start="", stop=""):
     if not script.strip():
         raise ValueError("Hãy tải file hoặc nhập lời thoại.")
     selected_script, part_number = select_script(script, start, stop)
@@ -263,7 +265,11 @@ async def create_audio(script, settings, on_fallback=None, *, start="", stop="")
     plan = speaking_plan(selected_script, settings, part_number)
     if len(plan) > MAX_SPOKEN_SEGMENTS or sum(gap for _, _, gap in plan) > MAX_TOTAL_PAUSE:
         raise ValueError("Bản thu quá dài. Hãy chọn một Part hoặc chia script thành các đoạn ngắn hơn.")
+    return plan
 
+
+async def create_audio(script, settings, on_fallback=None, *, start="", stop=""):
+    plan = prepare_audio(script, settings, start=start, stop=stop)
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
         raise RuntimeError("Máy chủ cần cài FFmpeg để xuất âm thanh.")
